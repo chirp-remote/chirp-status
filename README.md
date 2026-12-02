@@ -1,7 +1,7 @@
 # chirp-status
 
-Measures the servers of [Chirp](https://github.com/chirp-remote/chirp)'s public
-network from outside, and serves the figures and the page that shows them at
+Measures the servers of [Chirp](https://github.com/chirp-remote/chirp)'s network
+from outside, and serves the figures and the page that shows them at
 [status.usechirp.app](https://status.usechirp.app): whether each server
 is up now, since when it has been off-line, and how much of each day it
 answered.
@@ -44,20 +44,20 @@ the vantage point.
 ## Renaming a server
 
 A server's record is keyed by its id, in all three of the Durable Object's
-tables (`daily`, `memory`, `rolled`). So a server that changes its id in Chirp's
+tables (`daily`, `memory`, `rolled`). So a server that changes its id in the
 registry would otherwise read as the old one vanishing and a new one appearing
 with no history: the registry says what a server is called now, never what it
 was called before.
 
 A rename is therefore declared here, in [`src/renames.ts`](src/renames.ts), by
 a pull request, and the monitor moves the record on its next round. Declare it
-before, or together with, the pull request that renames the server in Chirp's
+before, or together with, the pull request that renames the server in the
 list, so that no round runs with the new id and no record under it.
 
 Moving a record into an id that already has one is refused, not merged: two ids
 with a record are two servers, and folding their days together would invent
 uptime neither was measured to have. However, if the server was probed under its
-old id during the deployment window before Chirp's registry caught up, the
+old id during the deployment window before the registry caught up, the
 monitor merges those interim probes into the new id and drops the old one,
 keeping the record contiguous. A declared rename stays after it has been applied
 — applying it again does nothing — and may be deleted only once no storage still
@@ -65,10 +65,8 @@ holds the old id.
 
 The definitions, and why the network is shaped as it is, are in Chirp's
 [`docs/status-page-proposal.md`](https://github.com/chirp-remote/chirp/blob/main/docs/status-page-proposal.md).
-The list of servers is Chirp's
-[`network/servers.json`](https://github.com/chirp-remote/chirp/blob/main/network/servers.json):
-a server joins or leaves the network by a pull request there, and the monitor
-reads the list from Chirp's `main`.
+The list of servers the monitor reads is kept with the deployment, not in this
+repository; see [`docs/registry-source.md`](docs/registry-source.md).
 
 ## The API
 
@@ -92,10 +90,7 @@ by the monitor's clock rather than the visitor's.
   "interval_seconds": 30,
   "servers": [
     {
-      "id": "bradador-vector", "nickname": "Bradador Vector",
-      "kind": "node", "url": "https://relay.usechirp.app",
-      "operator": "Fabrintek", "region": "BR", "behind_cdn": false,
-      "added": "2026-10-15", "new": true, "listing": "active",
+      "id": "quiet-lantern", "kind": "node", "new": false, "listing": "active",
       "state": "up", "last_checked": "2026-10-16T13:44:58.000Z",
       "latency_ms": 42, "last_ok": "2026-10-16T13:44:58.000Z",
       "uptime": {
@@ -108,17 +103,13 @@ by the monitor's clock rather than the visitor's.
 }
 ```
 
-`nickname` is a name from Brazilian folklore and a word from the trade —
-"Bradador Vector" — derived from the host in `url` so that a person can speak
-of a server without reciting its id. It is derived on every request, never
-stored: the id stays what the operator chose in Chirp's registry, and what
-`/v1/servers/{id}/history` and the Durable Object's rows are keyed by. A host
-always gets the same nickname, in any runtime, for good.
+The `id` is the server's public name, and what `/v1/servers/{id}/history` and
+the Durable Object's rows are keyed by. The API reports nothing else about
+where a server is or who runs it: those are the registry's fields, and they are
+the monitor's input only.
 
-It is not a key, and must not be used as one. There are 1,280 pairs, so two
-servers may share a nickname; only the id is unique. And adding a word to
-either list in [`src/folklore.ts`](src/folklore.ts) re-shuffles every nickname,
-which is why those lists are appended to and never reordered.
+If the list of servers has never loaded, `/v1/servers` and the history answer
+`503`: the monitor does not know, and does not say why.
 
 `state` is `up`, `failing`, `offline` or `unknown`. `last_error`, when the
 latest probe failed, is `timeout`, `status` or `other`; it is absent when that

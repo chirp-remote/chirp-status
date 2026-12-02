@@ -1,12 +1,12 @@
 {
   "servers": [
     {
-      "id": "bradador-vector",
+      "id": "node-one",
       "kind": "node",
-      "url": "https://relay.usechirp.app",
-      "operator": "Fabrintek",
-      "github": "mendsec",
-      "region": "BR",
+      "url": "https://node.example.org",
+      "operator": "Example",
+      "github": "example-ops",
+      "region": "ZZ",
       "behind_cdn": false,
       "added": "2026-10-15"
     }
