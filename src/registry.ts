@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Fabrintek Engenharia Digital Ltda
 
-// The network's members, as Chirp's network/servers.json lists them. The list
-// is Chirp's; this checks it the way Chirp's own tests do, and refuses all of
-// it if any entry is wrong, so a bad edit never half-applies.
+// The network's members, as the registry lists them. The registry is kept with
+// the deployment, not in this repository (see source.ts). This checks it, and
+// refuses all of it if any entry is wrong, so a bad edit never half-applies.
+// The registry's fields are the monitor's input only: the API reports none of
+// url, operator, github, contact, region, behind_cdn or added.
 
 export type Kind = "node" | "nostr" | "turn";
 export type Listing = "active" | "suspended";

@@ -14,6 +14,9 @@
   // A watchdog only; the rounds run on the object's own 30 s alarm.
   "triggers": { "crons": ["*/5 * * * *"] },
   "vars": {
+    // The earlier source of the list of servers, kept for the transition: it is
+    // used only while the REGISTRY_JSON secret is not set. See
+    // docs/registry-source.md.
     "REGISTRY_URL": "https://raw.githubusercontent.com/chirp-remote/chirp/main/network/servers.json",
     "VANTAGE": "Cloudflare",
     "ALLOW_ORIGIN": "https://usechirp.app",
