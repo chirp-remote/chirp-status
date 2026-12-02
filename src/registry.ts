@@ -32,6 +32,18 @@ export const MAX_SERVERS = 500;
  * something inside the network the Worker runs in, or nothing at all. */
 const RESERVED_SUFFIXES = [".local", ".localhost", ".internal", ".lan", ".home.arpa", ".corp", ".intranet", ".invalid", ".test"];
 
+/** The most bytes of a registry the Worker will read. Chirp's real list is a
+ * few hundred bytes per server, so 512 servers fit in well under this; a body
+ * past it is a mistake or an attack on the Durable Object's memory, and is
+ * refused unread. */
+export const MAX_REGISTRY_BYTES = 256 * 1024;
+
+/** Public wildcard-DNS services: any name under one resolves to whatever
+ * address is written into the name itself (127.0.0.1.nip.io), so a name that
+ * passes for a public domain can still point the probe at a private or
+ * loopback address. Chirp's list has no reason to name one. */
+const WILDCARD_DNS = ["nip.io", "sslip.io", "xip.io", "localtest.me", "lvh.me", "traefik.me", "localhost.direct", "vcap.me"];
+
 const FIELDS = new Set(["id", "kind", "url", "operator", "github", "contact", "region", "behind_cdn", "added", "state"]);
 const ID = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 const GITHUB = /^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/;
@@ -110,8 +122,45 @@ function checkURL(raw: string | undefined): string | undefined {
   if (labels.length < 2 || last === "") return "url must name a public domain, with at least two labels";
   if (host === "localhost" || RESERVED_SUFFIXES.some((x) => host.endsWith(x))) return "url must not name a local or reserved domain";
   if (/^(\d+|0x[0-9a-f]*)$/i.test(last)) return "url must name a domain, not an IP address";
+  // The URL parser drops a port that is the scheme's default, so any port left
+  // is one the operator wrote: the probe would connect to whatever listens
+  // there, on a host that never agreed to be measured on it.
+  if (u.port !== "") return "url must not name a port: the probe goes to 443";
+  if (WILDCARD_DNS.some((x) => host === x || host.endsWith(`.${x}`))) return "url must not be under a wildcard-DNS service, which can name any address";
   if (u.username || u.password || u.search || u.hash || (u.pathname !== "" && u.pathname !== "/") || raw!.includes("?") || raw!.includes("#")) {
     return "url must be the server's root, with nothing after the host";
   }
   return undefined;
+}
+
+/** The registry's JSON, read at most MAX_REGISTRY_BYTES. The size is checked
+ * on the way in, as the body streams, because Content-Length is the sender's
+ * word and a chunked body has none. */
+export async function readRegistry(resp: Response, max = MAX_REGISTRY_BYTES): Promise<unknown> {
+  const declared = Number(resp.headers.get("Content-Length"));
+  if (Number.isFinite(declared) && declared > max) {
+    await resp.body?.cancel();
+    throw new Error(`the registry is larger than ${max} bytes`);
+  }
+  const reader = resp.body?.getReader();
+  if (!reader) throw new Error("the registry has no body");
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > max) {
+      await reader.cancel();
+      throw new Error(`the registry is larger than ${max} bytes`);
+    }
+    chunks.push(value);
+  }
+  const all = new Uint8Array(size);
+  let at = 0;
+  for (const c of chunks) {
+    all.set(c, at);
+    at += c.byteLength;
+  }
+  return JSON.parse(new TextDecoder().decode(all));
 }

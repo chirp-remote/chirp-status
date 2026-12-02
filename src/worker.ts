@@ -10,7 +10,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { MAX_HISTORY_DAYS, Monitor, type DayStatus, type Snapshot } from "./monitor";
 import { servePage, upstreamPath } from "./page";
-import { parseServers, type Server } from "./registry";
+import { parseServers, readRegistry, type Server } from "./registry";
 import { alarmNeedsSetting } from "./schedule";
 import { Store, type Sql } from "./store";
 import { INTERVAL_MS } from "./uptime";
@@ -100,7 +100,7 @@ export class StatusMonitor extends DurableObject<Env> {
     try {
       const resp = await fetch(this.env.REGISTRY_URL, { signal: AbortSignal.timeout(10_000) });
       if (!resp.ok) throw new Error(`${this.env.REGISTRY_URL}: ${resp.status}`);
-      const servers = parseServers(await resp.json());
+      const servers = parseServers(await readRegistry(resp));
       this.registry = { fetchedAt: now, servers };
       await this.ctx.storage.put("registry", this.registry);
     } catch (e) {
