@@ -13,7 +13,6 @@
 // A day that ends is totalled from what is in memory, and the daily total
 // is what is persisted long-term.
 
-import { nicknameForURL, type Nickname } from "./folklore";
 import { probe, type ProbeDeps } from "./probe";
 import { RENAMES } from "./renames";
 import { isNew, listing, type Kind, type Listing, type Server } from "./registry";
@@ -61,22 +60,17 @@ const iso = (ms: number): string => new Date(ms).toISOString();
 const asSamples = (latencies: number[] = []): Sample[] =>
   latencies.map((latencyMs) => ({ vantage: "", at: 0, ok: true, latencyMs, err: "" }));
 
-/** One server as /v1/servers reports it. */
+/** One server as /v1/servers reports it. Only what does not say where the
+ * server is or who runs it: the id is the server's public name, and nothing
+ * here is derived from its address. */
 export interface ServerStatus {
   id: string;
-  /** A name from folklore, derived from the URL's host. Not unique and not a
-   * key: it is there to be spoken, while the id is what the API is keyed by. */
-  nickname?: Nickname;
   kind: Kind;
-  url: string;
-  operator: string;
-  region?: string;
-  behind_cdn: boolean;
-  added: string;
   new: boolean;
   listing: Listing;
   state: State;
   last_checked: string | null;
+  /** Which layer the latest probe gave out at: timeout, status or other. */
   last_error?: string;
   latency_ms: number | null;
   last_ok: string | null;
@@ -351,7 +345,6 @@ export class Monitor {
         const last = m.recent.at(-1);
         const recent = m.recent.filter((r) => r.at >= now - STALE_AFTER_MS - OFFLINE_AFTER * INTERVAL_MS);
         const days = this.history(s.id, today, MAX_HISTORY_DAYS, now - (now % 60_000));
-        const nickname = nicknameForURL(s.url);
         let u30: Uptime = { up: 0, observed: 0 };
         let u90: Uptime = { up: 0, observed: 0 };
         days.forEach((d, i) => {
@@ -360,13 +353,7 @@ export class Monitor {
         });
         return {
           id: s.id,
-          ...(nickname ? { nickname } : {}),
           kind: s.kind,
-          url: s.url,
-          operator: s.operator,
-          ...(s.region ? { region: s.region } : {}),
-          behind_cdn: s.behind_cdn ?? false,
-          added: s.added,
           new: isNew(s, now),
           listing: listing(s),
           state: verdict(recent, now),

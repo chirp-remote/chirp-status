@@ -10,15 +10,13 @@
 import { DurableObject } from "cloudflare:workers";
 import { MAX_HISTORY_DAYS, Monitor, type DayStatus, type Snapshot } from "./monitor";
 import { servePage, upstreamPath } from "./page";
-import { parseServers, type Server } from "./registry";
 import { alarmNeedsSetting } from "./schedule";
+import { Registry, type SourceEnv } from "./source";
 import { Store, type Sql } from "./store";
 import { INTERVAL_MS } from "./uptime";
 
-export interface Env {
+export interface Env extends SourceEnv {
   STATUS: DurableObjectNamespace<StatusMonitor>;
-  /** Chirp's network/servers.json, on Chirp's main. */
-  REGISTRY_URL: string;
   /** Where the probes come from, as the page shows it. */
   VANTAGE: string;
   /** The one origin whose pages may read the API. */
@@ -32,17 +30,9 @@ export interface Env {
  * Durable Object. */
 const EDGE_CACHE_S = 15;
 
-/** How long a fetched registry is used before it is fetched again. */
-const REGISTRY_FOR_MS = 5 * 60 * 1000;
-
-interface CachedRegistry {
-  fetchedAt: number;
-  servers: Server[];
-}
-
 export class StatusMonitor extends DurableObject<Env> {
   private readonly monitor: Monitor;
-  private registry: CachedRegistry | undefined;
+  private readonly registry: Registry;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -50,6 +40,12 @@ export class StatusMonitor extends DurableObject<Env> {
       exec: <T,>(query: string, ...bindings: unknown[]) => ctx.storage.sql.exec(query, ...bindings).toArray() as T[],
       transaction: (fn) => ctx.storage.transactionSync(fn),
     };
+    this.registry = new Registry(
+      env,
+      { read: () => ctx.storage.get("registry"), write: (c) => ctx.storage.put("registry", c) },
+      (url, init) => fetch(url, init),
+      Date.now,
+    );
     this.monitor = new Monitor(new Store(sql), env.VANTAGE || "Cloudflare", { fetch: (url, init) => fetch(url, init), now: Date.now });
   }
 
@@ -72,7 +68,8 @@ export class StatusMonitor extends DurableObject<Env> {
       console.error(`chirp-status: setting the next round: ${(e as Error)?.stack ?? String(e)}`);
     }
     try {
-      await this.monitor.round(await this.servers());
+      const servers = await this.registry.servers();
+      if (servers) await this.monitor.round(servers);
     } catch (e) {
       // Logged, not rethrown: a rethrown error makes the runtime retry the
       // alarm on its own schedule, on top of the next one already set.
@@ -80,34 +77,20 @@ export class StatusMonitor extends DurableObject<Env> {
     }
   }
 
-  async snapshot(): Promise<Snapshot> {
-    return this.monitor.status(await this.servers());
+  /** Every server's status, or null when the list of servers has never
+   * loaded: the monitor does not know. */
+  async snapshot(): Promise<Snapshot | null> {
+    const servers = await this.registry.servers();
+    return servers ? this.monitor.status(servers) : null;
   }
 
-  /** One server's history, or null for a server the list does not have. */
-  async history(id: string, days: number): Promise<DayStatus[] | null> {
-    if (!(await this.servers()).some((s) => s.id === id)) return null;
+  /** One server's history, "unknown" when the list has never loaded, or null
+   * for a server the list does not have. */
+  async history(id: string, days: number): Promise<DayStatus[] | null | "unknown"> {
+    const servers = await this.registry.servers();
+    if (!servers) return "unknown";
+    if (!servers.some((s) => s.id === id)) return null;
     return this.monitor.historyStatus(id, days);
-  }
-
-  /** The network's servers: Chirp's list, fetched at most every
-   * REGISTRY_FOR_MS. A list that does not load or does not check keeps the
-   * last one that did, which is also kept in storage across restarts. */
-  private async servers(): Promise<Server[]> {
-    const now = Date.now();
-    this.registry ??= await this.ctx.storage.get<CachedRegistry>("registry");
-    if (this.registry && now - this.registry.fetchedAt < REGISTRY_FOR_MS) return this.registry.servers;
-    try {
-      const resp = await fetch(this.env.REGISTRY_URL, { signal: AbortSignal.timeout(10_000) });
-      if (!resp.ok) throw new Error(`${this.env.REGISTRY_URL}: ${resp.status}`);
-      const servers = parseServers(await resp.json());
-      this.registry = { fetchedAt: now, servers };
-      await this.ctx.storage.put("registry", this.registry);
-    } catch (e) {
-      console.error(`chirp-status: keeping the last list: ${(e as Error).message}`);
-      if (this.registry) this.registry = { ...this.registry, fetchedAt: now };
-    }
-    return this.registry?.servers ?? [];
   }
 }
 
@@ -168,7 +151,7 @@ export default {
     // what makes it differ, so a query string cannot get past the cache. The
     // headers, Date first, are always this response's own.
     const cache = (caches as unknown as { default: Cache }).default;
-    const edge = async (key: string, make: () => Promise<unknown>, what: string): Promise<Response> => {
+    const edge = async (key: string, make: () => Promise<unknown | null | undefined>, what: string): Promise<Response> => {
       const req = new Request(`${url.origin}${key}`);
       const hit = await cache.match(req);
       if (hit) {
@@ -181,6 +164,9 @@ export default {
       } catch (e) {
         return failed(what, e);
       }
+      // undefined: the list of servers has never loaded. The answer is that
+      // the monitor does not know, never why, and it is not kept at the edge.
+      if (body === undefined) return text("the list of servers is not known yet", 503);
       if (body === null) return text("no such server", 404);
       const encoded = JSON.stringify(body);
       ctx.waitUntil(cache.put(req, new Response(encoded, {
@@ -190,7 +176,7 @@ export default {
       return new Response(encoded, { status: 200, headers });
     };
 
-    if (url.pathname === "/v1/servers") return edge("/v1/servers", () => stub.snapshot(), "snapshot");
+    if (url.pathname === "/v1/servers") return edge("/v1/servers", async () => (await stub.snapshot()) ?? undefined, "snapshot");
 
     const m = /^\/v1\/servers\/([a-z0-9-]{1,40})\/history$/.exec(url.pathname);
     if (m) {
@@ -202,6 +188,7 @@ export default {
       const id = m[1]!;
       return edge(`/v1/servers/${id}/history?days=${days}`, async () => {
         const history = await stub.history(id, days);
+        if (history === "unknown") return undefined;
         return history === null ? null : { id, days: history };
       }, "history");
     }
