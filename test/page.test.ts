@@ -53,6 +53,13 @@ describe("servePage", () => {
     expect(own.headers.get("Content-Security-Policy")).toBe("default-src 'none'");
   });
 
+  test("a query that is not a version stamp is not passed on", async () => {
+    asked = [];
+    await servePage(new Request("https://status.usechirp.app/?x=" + Date.now()), "https://usechirp.app", "/status/", site);
+    await servePage(new Request("https://status.usechirp.app/assets/status.js?v=2&x=1"), "https://usechirp.app", "/assets/status.js", site);
+    expect(asked.map(([url]) => url)).toEqual(["https://usechirp.app/status/", "https://usechirp.app/assets/status.js"]);
+  });
+
   test("an asset, as it is, with its query", async () => {
     asked = [];
     const r = await servePage(new Request("https://status.usechirp.app/assets/status.js?v=2"), "https://usechirp.app", "/assets/status.js", site);

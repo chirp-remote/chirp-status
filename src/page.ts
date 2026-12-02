@@ -17,6 +17,13 @@ export function upstreamPath(pathname: string): string | null {
   return null;
 }
 
+/** The query the page's assets are asked for upstream: only the `?v=` the
+ * site stamps on them. Any other query is dropped, so it cannot be used to make
+ * every request a cache miss on the site behind this Worker. */
+export function upstreamSearch(search: string): string {
+  return /^\?v=[A-Za-z0-9._-]{1,32}$/.test(search) ? search : "";
+}
+
 /** A link in the page, as it must read when the page is served from here:
  * the page itself and its assets stay on this host, any other path on the
  * site goes to the site. */
@@ -58,7 +65,7 @@ export async function servePage(
   fetcher: (url: string, init: RequestInit) => Promise<Response>,
 ): Promise<Response> {
   const site = siteOrigin.replace(/\/+$/, "");
-  const upstream = await fetcher(site + path + new URL(request.url).search, {
+  const upstream = await fetcher(site + path + upstreamSearch(new URL(request.url).search), {
     method: request.method,
     headers: { Accept: request.headers.get("Accept") ?? "*/*" },
     signal: AbortSignal.timeout(10_000),

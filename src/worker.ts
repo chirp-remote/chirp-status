@@ -168,24 +168,26 @@ export default {
     // what makes it differ, so a query string cannot get past the cache. The
     // headers, Date first, are always this response's own.
     const cache = (caches as unknown as { default: Cache }).default;
-    const edge = async (key: string, make: () => Promise<unknown>, what: string): Promise<Response> => {
+    const cached = async (key: string, make: () => Promise<unknown>): Promise<string | null> => {
       const req = new Request(`${url.origin}${key}`);
       const hit = await cache.match(req);
-      if (hit) {
-        headers.set("Content-Type", "application/json");
-        return new Response(await hit.text(), { status: 200, headers });
-      }
-      let body: unknown;
-      try {
-        body = await make();
-      } catch (e) {
-        return failed(what, e);
-      }
-      if (body === null) return text("no such server", 404);
+      if (hit) return await hit.text();
+      const body = await make();
+      if (body === null) return null;
       const encoded = JSON.stringify(body);
       ctx.waitUntil(cache.put(req, new Response(encoded, {
         headers: { "Content-Type": "application/json", "Cache-Control": `public, max-age=${EDGE_CACHE_S}` },
       })));
+      return encoded;
+    };
+    const edge = async (key: string, make: () => Promise<unknown>, what: string): Promise<Response> => {
+      let encoded: string | null;
+      try {
+        encoded = await cached(key, make);
+      } catch (e) {
+        return failed(what, e);
+      }
+      if (encoded === null) return text("no such server", 404);
       headers.set("Content-Type", "application/json");
       return new Response(encoded, { status: 200, headers });
     };
@@ -200,6 +202,18 @@ export default {
         return text(`days must be 1 to ${MAX_HISTORY_DAYS}`, 400);
       }
       const id = m[1]!;
+      // An id the list does not have is answered from the cached snapshot, not
+      // by the Durable Object. A 404 is never cached under its own key (every
+      // made-up id is a new key), so without this each request for one would
+      // wake the single object that also runs the probe rounds.
+      let known: boolean;
+      try {
+        const snap = await cached("/v1/servers", () => stub.snapshot());
+        known = (JSON.parse(snap ?? "{}") as Partial<Snapshot>).servers?.some((s) => s.id === id) ?? false;
+      } catch (e) {
+        return failed("snapshot", e);
+      }
+      if (!known) return text("no such server", 404);
       return edge(`/v1/servers/${id}/history?days=${days}`, async () => {
         const history = await stub.history(id, days);
         return history === null ? null : { id, days: history };

@@ -6,6 +6,9 @@
   "main": "src/worker.ts",
   "compatibility_date": "2026-10-01",
   "workers_dev": false,
+  // Preview URLs (<version>-chirp-status.<account>.workers.dev) would serve the
+  // Worker, API included, on a host the zone's WAF and rate limits do not see.
+  "preview_urls": false,
   "routes": [{ "pattern": "status.usechirp.app", "custom_domain": true }],
   "durable_objects": {
     "bindings": [{ "name": "STATUS", "class_name": "StatusMonitor" }]
