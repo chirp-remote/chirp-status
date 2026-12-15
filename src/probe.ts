@@ -11,6 +11,10 @@ export const PROBE_TIMEOUT_MS = 5_000;
  * of those are "other". */
 export type ProbeError = "" | "timeout" | "status" | "other";
 
+/** What a probe says of itself: the tool's name, and nothing of where it is
+ * published or who runs it. */
+export const PROBE_USER_AGENT = "chirp-status";
+
 /** A clock and a fetch, so tests can run probes without the network. */
 export interface ProbeDeps {
   fetch: (url: string, init: RequestInit) => Promise<Response>;
@@ -27,7 +31,7 @@ export async function probe(base: string, deps: ProbeDeps): Promise<Pick<Sample,
     const resp = await deps.fetch(new URL("/healthz", base).toString(), {
       method: "GET",
       redirect: "manual",
-      headers: { "User-Agent": "chirp-status (+https://usechirp.app/status/)" },
+      headers: { "User-Agent": PROBE_USER_AGENT },
       signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
     });
     // The body is not read beyond what closing it needs.
