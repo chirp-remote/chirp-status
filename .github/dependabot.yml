@@ -8,7 +8,7 @@ updates:
       tools:
         patterns: ["*"]
     commit-message:
-      prefix: deps
+      prefix: "build(deps)"
   - package-ecosystem: github-actions
     directory: /
     schedule:
@@ -17,4 +17,4 @@ updates:
       actions:
         patterns: ["*"]
     commit-message:
-      prefix: deps
+      prefix: "ci(deps)"
