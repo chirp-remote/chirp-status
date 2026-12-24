@@ -21,9 +21,13 @@
 // registry updated to `to`), both ids have rows: the monitor merges `from`'s
 // interim probes into `to` and drops `from`, keeping the record contiguous.
 
-/** The renames, newest last: `from` is the id the record is under, `to` is the
- * id the registry lists now. */
-export const RENAMES: readonly { from: string; to: string }[] = [
-  // The first server took its public name in place of its earlier id.
-  { from: "pve-dc-01", to: "bradador-vector" },
-];
+/** `from` is the id the record is under, `to` is the id the registry lists
+ * now. */
+export interface Rename {
+  from: string;
+  to: string;
+}
+
+/** The renames, newest last. None is pending: the ones there were have been
+ * applied, and no storage holds their old ids. */
+export const RENAMES: readonly Rename[] = [];

@@ -93,7 +93,7 @@ describe("rewriteHref", () => {
   test("the page itself stays here", () => {
     expect(rewriteHref("/status/", SITE)).toBe("/");
     expect(rewriteHref("/status", SITE)).toBe("/");
-    expect(rewriteHref("/status/#pve-dc-01", SITE)).toBe("/#pve-dc-01");
+    expect(rewriteHref("/status/#node-one", SITE)).toBe("/#node-one");
     expect(rewriteHref("/status?lang=pt", SITE)).toBe("/?lang=pt");
   });
 
