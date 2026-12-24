@@ -14,7 +14,7 @@
 // is what is persisted long-term.
 
 import { probe, type ProbeDeps } from "./probe";
-import { RENAMES } from "./renames";
+import { RENAMES, type Rename } from "./renames";
 import { isNew, listing, type Kind, type Listing, type Server } from "./registry";
 import { Store, dayOf, dayStart, dayString, type DayTotal } from "./store";
 import {
@@ -146,6 +146,7 @@ export class Monitor {
     private readonly store: Store,
     private readonly vantage: string,
     private readonly deps: ProbeDeps,
+    private readonly renames: readonly Rename[] = RENAMES,
   ) {}
 
   /** A server's memory: its saved row, or a fresh start when there is none to
@@ -223,7 +224,7 @@ export class Monitor {
   private applyRenames(): void {
     if (this.renamesApplied) return;
     this.renamesApplied = true;
-    for (const r of RENAMES) {
+    for (const r of this.renames) {
       try {
         if (this.rename(r.from, r.to)) {
           console.log(`chirp-status: moved the record of ${r.from} to ${r.to}`);
