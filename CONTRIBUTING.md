@@ -93,6 +93,10 @@ of it reaches a release. The maintainer puts the label on and takes it off, and
 the check re-runs by itself when the label changes; no push is needed to clear
 it.
 
+## Language
+
+Code, comments, docs, commits, issues and pull requests are written in English.
+
 ## Issue and pull request titles
 
 Every title follows `type(scope): description`. The scope is optional, in lower
